@@ -1,0 +1,9 @@
+{
+  "app": { "name": "Filmabend", "subtitle": "Filmographie", "tabUs": "Aşkım" },
+  "people": {
+    "first": { "name": "Person 1", "lang": "de", "uid": "" },
+    "second": { "name": "Person 2", "lang": "tr", "uid": "" }
+  },
+  "cloudflare": { "project": "", "url": "" },
+  "firebase": { "projectId": "", "apiKey": "", "authDomain": "", "storageBucket": "", "messagingSenderId": "", "appId": "" }
+}
