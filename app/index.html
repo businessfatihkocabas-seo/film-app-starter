@@ -1126,6 +1126,10 @@ select.sort { appearance: none; -webkit-appearance: none; border: 0; background:
 .k-bar { position: sticky; bottom: 12px; z-index: 4; margin: 20px 12px 0; height: 62px; box-sizing: border-box; padding: 8px; border-radius: 22px; display: flex; gap: 8px; align-items: center; background: rgba(40,33,35,.78); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(246,240,233,.08); }
 .k-wl { flex: 1; height: 46px; border: 1px solid rgba(240,180,76,.45); border-radius: 15px; background: none; color: var(--ink); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 7px; }
 .k-wl svg { width: 16px; height: 16px; color: var(--brass); }
+.k-wl.k-seen { border-color: rgba(246,240,233,.22); }
+.k-wl.k-seen svg { color: var(--ink); }
+.k-bar:has(.k-seen) #yt-link { flex: none; font-size: 0; } /* drei Knöpfe + Foto: beim Trailer reicht das YouTube-Zeichen */
+.add-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .k-wl:active, .k-bar .ib:active { transform: scale(.96); }
 .k-bar .ib { height: 46px; padding: 0 14px; border-radius: 15px; background: var(--surface); display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; font-weight: 600; }
 .k-bar .ib svg { width: 24px; height: 24px; }
@@ -2525,6 +2529,7 @@ function kinoHTML(t, id, imdbId, imdb, plotH) {
     </div>
     <div class="k-bar">
       <button class="k-wl" data-act="rec-add" data-id="${esc(id)}">${I.plus}Watchlist</button>
+      ${ok && st > new Date() ? "" : `<button class="k-wl k-seen" data-act="rec-seen" data-id="${esc(id)}" aria-label="Als gesehen markieren">${I.check}Gesehen</button>`}
       ${trailerLinkHTML(t, imdbId)}
       ${askBtnHTML(id)}
     </div>`;
@@ -2557,7 +2562,7 @@ function renderTitle(id) {
         ${genresDe(t).length ? `<p class="d-meta"><span>${esc(genresDe(t).slice(0, 3).join(", "))}</span></p>` : ""}</div></div></div>
     <div class="d-body">
       <div class="d-primary">
-        ${!lib ? `<button class="btn gold" data-act="rec-add" data-id="${esc(id)}">${I.plus} Zur Watchlist</button>`
+        ${!lib ? `<div class="add-two"><button class="btn gold" data-act="rec-add" data-id="${esc(id)}">${I.plus}Watchlist</button><button class="btn" data-act="rec-seen" data-id="${esc(id)}" aria-label="Als gesehen markieren">${I.check}Gesehen</button></div>`
           : ""}
         ${wlFilm ? "" : `<div class="iconrow">
           ${isWl ? `<button class="ib ${isTonight ? "on" : ""}" data-act="${isTonight ? "tonight-clear" : "tonight-id"}" data-id="${esc(id)}" aria-pressed="${isTonight}" aria-label="Als Nächstes schauen">${I.next}<span lang="en">Up next</span></button>
@@ -2887,11 +2892,23 @@ function hideRec(id) {
 }
 function addRec(id, quiet, via, seen) {
   const r = S.recs.get(id) || liveT(id); if (!r || inLib(id)) return;
-  const doc = { ...r, status: seen ? "seen" : "watchlist", ...(seen ? { seen: nowMonth(), seenAt: new Date().toISOString() } : {}), must: false, addedAt: new Date().toISOString(), addedBy: S.me, addedVia: via || null, ratings: {}, lust: {}, needsSync: /^data:/.test(r.poster || "") || !!r.live }; // inline thumbnail / TMDB card: poster file, cast etc. follow with the next sync
+  const doc = { ...r, status: seen ? "seen" : "watchlist", ...(seen ? { seen: seen === "open" ? null : nowMonth(), seenAt: new Date().toISOString() } : {}), must: false, addedAt: new Date().toISOString(), addedBy: S.me, addedVia: via || null, ratings: {}, lust: {}, needsSync: /^data:/.test(r.poster || "") || !!r.live }; // inline thumbnail / TMDB card: poster file, cast etc. follow with the next sync
   delete doc.id; delete doc.live; delete doc.why; delete doc.wp; delete doc.pv; delete doc.src;
   write("titles/" + id, doc, "set");
   document.querySelectorAll(`.rib[data-id="${CSS.escape(id)}"]`).forEach(rib => rib.classList.add("pop"));
   if (!quiet) { haptic(12); toast("Auf der Watchlist: " + nameOf(r)); }
+}
+
+// Titelblatt eines Titels, der noch nirgends steht: direkt zu Gesehen, ohne Umweg über die Watchlist.
+// Läuft er gerade neu im Kino, gilt dieser Monat; sonst bleibt das Datum offen und die Auswahl klappt gleich auf (nichts vorbelegen)
+function recSeen(id) {
+  const r = S.recs.get(id) || liveT(id); if (!r || inLib(id)) return;
+  if (S.readOnly) { toast("Nur ansehen: nicht gespeichert. Bitte die Seite neu laden."); return; }
+  const k = kinoRowItem(id) || r, kino = k.src === "kino" && Date.now() - Date.parse(k.start || "") < 70 * 864e5; // eine Wiederaufführung zählt nicht
+  S.whenOpen = !kino; S.whenYear = null;
+  addRec(id, true, null, kino ? true : "open"); haptic(15);
+  renderSheet(); const sh = $("#sheet"); if (sh) sh.scrollTop = 0; // das Kino-Blatt war vielleicht gescrollt
+  undoToast("Ins Ticketbuch: " + nameOf(r), () => { S.whenOpen = false; write("titles/" + id, {}, "delete"); haptic(); toast("Rückgängig gemacht"); });
 }
 
 /* ================= add sheet ================= */
@@ -3937,6 +3954,7 @@ document.addEventListener("click", e => {
   const inSheet = !!el.closest("#sheet") && S.stack.length > 0;
   if (el.closest("#more") && act !== "delete" && act !== "more-close") setTimeout(closeMore); // Menüpunkt gewählt → Menü zu (Entfernen braucht den zweiten Tipp)
   if (act === "rec-add") { addRec(el.dataset.id); return; }
+  if (act === "rec-seen") { recSeen(el.dataset.id); return; }
   if (act === "rec-hide") { hideRec(el.dataset.id); return; }
   if (act === "crit-more") { el.setAttribute("aria-expanded", el.getAttribute("aria-expanded") !== "true"); return; } // Kino-Titelblatt: Kritiken aufklappen
   if (act === "ask-reply") { const i = el.closest(".ask-compose").querySelector(".ask-reply-in"); askReply(el.dataset.id, i && i.value); return; }
